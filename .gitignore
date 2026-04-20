@@ -1,0 +1,13 @@
+# エディタバックアップ
+*~
+\#*\#
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# 環境変数
+.env

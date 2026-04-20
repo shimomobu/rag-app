@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>提案書ジェネレーター</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Bebas+Neue&display=swap');
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    :root {
+      --ink: #1a1a2e;
+      --paper: #f5f0e8;
+      --accent: #c84b31;
+      --muted: #8a8070;
+      --border: #d4cfc4;
+      --surface: #fffdf9;
+    }
+
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+
+    .header {
+      background: var(--ink);
+      color: var(--paper);
+      padding: 20px 32px;
+      display: flex;
+      align-items: baseline;
+      gap: 16px;
+      border-bottom: 3px solid var(--accent);
+    }
+
+    .header-title {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 28px;
+      letter-spacing: 3px;
+    }
+
+    .header-sub {
+      font-size: 11px;
+      color: var(--muted);
+      letter-spacing: 2px;
+    }
+
+    .main {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      min-height: calc(100vh - 67px);
+    }
+
+    .panel-left {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 28px 24px;
+      overflow-y: auto;
+    }
+
+    .panel-right {
+      padding: 28px 32px;
+      overflow-y: auto;
+    }
+
+    .section-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--accent);
+    }
+
+    .field-group {
+      margin-bottom: 16px;
+    }
+
+    .field-group label {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 6px;
+      letter-spacing: 1px;
+    }
+
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      background: white;
+      font-family: 'Noto Sans JP', sans-serif;
+      font-size: 13px;
+      color: var(--ink);
+      outline: none;
+      border-radius: 2px;
+    }
+
+    .field-group input:focus,
+    .field-group select:focus,
+    .field-group textarea:focus {
+      border-color: var(--accent);
+    }
+
+    .field-group textarea {
+      resize: vertical;
+      min-height: 75px;
+      line-height: 1.6;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 16px 0;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 18px;
+      letter-spacing: 3px;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: white;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #a83a22;
+    }
+
+    .btn-primary:disabled {
+      background: var(--muted);
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: var(--ink);
+      color: white;
+      margin-top: 8px;
+      font-size: 14px;
+      letter-spacing: 2px;
+    }
+
+    .btn-secondary:hover {
+      background: #2a2a4e;
+    }
+
+    .output-tabs {
+      display: flex;
+      margin-bottom: 24px;
+      border-bottom: 2px solid var(--border);
+    }
+
+    .tab-btn {
+      padding: 10px 20px;
+      background: none;
+      border: none;
+      font-family: 'Noto Sans JP', sans-serif;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      margin-bottom: -2px;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    .tab-content {
+      display: none;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 80px 40px;
+      color: var(--muted);
+    }
+
+    .empty-icon {
+      font-size: 48px;
+      margin-bottom: 16px;
+      opacity: 0.4;
+    }
+
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 20px;
+    }
+
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .loading-state {
+      text-align: center;
+      padding: 80px 40px;
+    }
+
+    .loading-text {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .doc-container {
+      background: white;
+      border: 1px solid var(--border);
+      padding: 40px;
+      line-height: 1.8;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+
+    .doc-title {
+      font-family: 'Bebas Neue', sans-serif;
+      font-size: 22px;
+      letter-spacing: 2px;
+      margin-bottom: 4px;
+    }
+
+    .doc-meta {
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .error-msg {
+      background: #fff0ee;
+      border: 1px solid var(--accent);
+      padding: 16px;
+      border-radius: 2px;
+      font-size: 13px;
+      color: var(--accent);
+    }
+
+    .export-area {
+      margin-top: 16px;
+    }
+
+    .so-what {
+      background: #e8f0fe;
+      border-left: 4px solid #003580;
+      padding: 10px 14px;
+      margin: 12px 0;
+      border-radius: 2px;
+    }
+
+    .so-what span {
+      color: #003580;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 2px;
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .why-label {
+      color: #008BD0;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 2px;
+      margin: 16px 0 6px;
+    }
+
+    .action {
+      background: #003580;
+      color: white;
+      padding: 10px 14px;
+      margin: 12px 0;
+      border-radius: 2px;
+    }
+
+    .action span {
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 2px;
+      display: block;
+      margin-bottom: 4px;
+      color: #CADCfc;
+    }
+
+    .doc-container h3 {
+      color: #003580;
+      font-size: 15px;
+      margin: 20px 0 8px;
+      border-bottom: 1px solid #e0e0e0;
+      padding-bottom: 4px;
+    }
+
+    .doc-container h4 {
+      color: #1a1a1a;
+      font-size: 13px;
+      margin: 12px 0 4px;
+    }
+
+    .doc-container ul {
+      padding-left: 20px;
+      margin: 6px 0;
+    }
+
+    .doc-container li {
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="header">
+    <div class="header-title">PROPOSAL GENERATOR</div>
+    <div class="header-sub">AI Consulting · Kansai Region</div>
+  </div>
+  <div class="main">
+    <div class="panel-left">
+      <div class="section-label">顧客情報</div>
+      <div class="field-group"><label>顧客名</label><input type="text" id="client_name" placeholder="例）南都銀行"></div>
+      <div class="field-row">
+        <div class="field-group"><label>業種</label><select id="industry">
+            <option>地方銀行</option>
+            <option>信用金庫</option>
+            <option>製造業</option>
+            <option>流通・卸売</option>
+            <option>その他</option>
+          </select></div>
+        <div class="field-group"><label>従業員規模</label><select id="scale">
+            <option>〜100名</option>
+            <option>100〜500名</option>
+            <option>500〜1000名</option>
+            <option>1000名以上</option>
+          </select></div>
+      </div>
+      <div class="field-group"><label>現状・背景</label><textarea id="current_state" placeholder="DX状況、既存システムなど"></textarea>
+      </div>
+      <div class="field-group"><label>課題・ニーズ</label><textarea id="issues" placeholder="ヒアリングで出てきた内容"></textarea></div>
+      <div class="divider"></div>
+      <div class="section-label">提案設定</div>
+      <div class="field-group"><label>提案サービス</label><textarea id="solution" placeholder="例）プライベートAI基盤、行内ナレッジRAG"
+          style="min-height:60px"></textarea></div>
+      <div class="field-group"><label>自社の強み</label><textarea id="strength" placeholder="例）クローズドネットワーク対応、運用まで一貫支援"
+          style="min-height:60px"></textarea></div>
+      <div class="field-group"><label>特記事項</label><textarea id="notes" placeholder="競合状況、次回商談日など"
+          style="min-height:50px"></textarea></div>
+      <button class="btn btn-primary" id="generateBtn" onclick="generate()">GENERATE PROPOSAL</button>
+    </div>
+    <div class="panel-right">
+      <div class="output-tabs">
+        <button class="tab-btn active" onclick="switchTab('analysis')">顧客分析レポート</button>
+        <button class="tab-btn" onclick="switchTab('proposal')">提案書たたき台</button>
+      </div>
+      <div id="tab-analysis" class="tab-content active">
+        <div id="analysis-output">
+          <div class="empty-state">
+            <div class="empty-icon">📋</div>顧客情報を入力してGENERATEを押してください
+          </div>
+        </div>
+      </div>
+      <div id="tab-proposal" class="tab-content">
+        <div id="proposal-output">
+          <div class="empty-state">
+            <div class="empty-icon">📄</div>提案書たたき台がここに生成されます
+          </div>
+        </div>
+      </div>
+      <div class="export-area" id="export-area" style="display:none">
+        <button class="btn btn-secondary" onclick="exportPptx()">⬇ パワポをダウンロード</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    let lastResult = null;
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach((b, i) => b.classList.toggle('active', (i === 0 && name === 'analysis') || (i === 1 && name === 'proposal')));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+    }
+    function showLoading(id, msg) {
+      document.getElementById(id).innerHTML = `<div class="loading-state"><div class="spinner"></div><div class="loading-text">${msg}</div></div>`;
+    }
+    function renderDoc(title, meta, content) {
+      const html = content
+        .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+        .replace(/^### (.+)$/gm, '<h4>$1</h4>')
+        .replace(/^## (.+)$/gm, '<h3>$1</h3>')
+        .replace(/^# (.+)$/gm, '<h2>$1</h2>')
+        .replace(/^\[SO WHAT\]\s*(.+)$/gm, '<div class="so-what"><span>SO WHAT</span>$1</div>')
+        .replace(/^\[WHY\]/gm, '<div class="why-label">WHY</div>')
+        .replace(/^\[ACTION\]\s*(.+)$/gm, '<div class="action"><span>ACTION</span>$1</div>')
+        .replace(/^[-・]\s*(.+)$/gm, '<li>$1</li>')
+        .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
+        .replace(/\n\n/g, '<br>');
+      return `<div class="doc-title">${title}</div>
+          <div class="doc-meta">${meta}</div>
+          <div class="doc-container">${html}</div>`;
+    }
+    async function generate() {
+      const clientName = document.getElementById('client_name').value.trim();
+      const currentState = document.getElementById('current_state').value.trim();
+      const issues = document.getElementById('issues').value.trim();
+      if (!clientName || !currentState || !issues) { alert('顧客名・現状・課題は必須です'); return; }
+      const btn = document.getElementById('generateBtn');
+      btn.disabled = true; btn.textContent = 'GENERATING...';
+      document.getElementById('export-area').style.display = 'none';
+      showLoading('analysis-output', '顧客分析レポートを生成中... （1〜2分かかります）');
+      showLoading('proposal-output', '提案書たたき台を生成中...');
+      const body = {
+        client_name: clientName,
+        industry: document.getElementById('industry').value,
+        scale: document.getElementById('scale').value,
+        current_state: currentState,
+        issues: issues,
+        solution: document.getElementById('solution').value,
+        strength: document.getElementById('strength').value,
+        notes: document.getElementById('notes').value,
+      };
+      try {
+        const res = await fetch('/propose', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        lastResult = { client_name: clientName, ...data };
+        const meta = `${clientName}｜${body.industry}｜${body.scale}`;
+        document.getElementById('analysis-output').innerHTML = renderDoc('顧客分析レポート', meta, data.analysis);
+        document.getElementById('proposal-output').innerHTML = renderDoc('提案書たたき台', meta, data.proposal);
+        document.getElementById('export-area').style.display = 'block';
+      } catch (e) {
+        const err = `<div class="error-msg">エラー: ${e.message}</div>`;
+        document.getElementById('analysis-output').innerHTML = err;
+        document.getElementById('proposal-output').innerHTML = err;
+      }
+      btn.disabled = false; btn.textContent = 'GENERATE PROPOSAL';
+    }
+    async function exportPptx() {
+      if (!lastResult) return;
+      try {
+        const res = await fetch('/export_pptx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(lastResult) });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert('エクスポート失敗: ' + (err.detail || res.statusText));
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${lastResult.client_name}_提案書.pptx`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 100);
+      } catch (e) {
+        alert('エクスポートエラー: ' + e.message);
+      }
+    }
+  </script>
+</body>
+
+</html>
