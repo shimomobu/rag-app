@@ -265,345 +265,334 @@ def propose(req: ProposeRequest):
 
     return {"analysis": analysis, "proposal": proposal}
 
-@app.post("/export_pptx")
-def export_pptx(req: ExportRequest):
+# ===== PPTX カラーパレット・サイズ定数 =====
+_C_DARK  = RGBColor(0x00, 0x33, 0x66)
+_C_MID   = RGBColor(0x00, 0x66, 0xCC)
+_C_LIGHT = RGBColor(0xE8, 0xF0, 0xF8)
+_C_WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+_C_BLACK = RGBColor(0x1A, 0x1A, 0x1A)
+_C_GRAY  = RGBColor(0x66, 0x66, 0x66)
+_C_LGRAY = RGBColor(0xCC, 0xCC, 0xCC)
+_STEP_COLORS = [
+    RGBColor(0x00, 0x33, 0x66),
+    RGBColor(0x00, 0x44, 0x99),
+    RGBColor(0x00, 0x66, 0xCC),
+    RGBColor(0x33, 0x88, 0xCC),
+]
 
-    # ===== カラーパレット =====
-    C_DARK   = RGBColor(0x00, 0x33, 0x66)  # 濃紺
-    C_MID    = RGBColor(0x00, 0x66, 0xCC)  # 中青
-    C_LIGHT  = RGBColor(0xE8, 0xF0, 0xF8)  # 薄青
-    C_WHITE  = RGBColor(0xFF, 0xFF, 0xFF)
-    C_BLACK  = RGBColor(0x1A, 0x1A, 0x1A)
-    C_GRAY   = RGBColor(0x66, 0x66, 0x66)
-    C_LGRAY  = RGBColor(0xCC, 0xCC, 0xCC)
+_W = Inches(13.33)
+_H = Inches(7.5)
 
-    W = Inches(13.33)
-    H = Inches(7.5)
 
-    prs = Presentation()
-    prs.slide_width  = W
-    prs.slide_height = H
+# ===== PPTX 描画ユーティリティ =====
 
-    def blank(prs):
-        return prs.slides.add_slide(prs.slide_layouts[6])
+def _blank(prs):
+    return prs.slides.add_slide(prs.slide_layouts[6])
 
-    def fill_bg(slide, color):
-        fill = slide.background.fill
-        fill.solid()
-        fill.fore_color.rgb = color
+def _fill_bg(slide, color):
+    fill = slide.background.fill
+    fill.solid()
+    fill.fore_color.rgb = color
 
-    def add_rect(slide, x, y, w, h, color):
-        s = slide.shapes.add_shape(1, x, y, w, h)
-        s.fill.solid()
-        s.fill.fore_color.rgb = color
-        s.line.fill.background()
-        return s
+def _add_rect(slide, x, y, w, h, color):
+    s = slide.shapes.add_shape(1, x, y, w, h)
+    s.fill.solid()
+    s.fill.fore_color.rgb = color
+    s.line.fill.background()
+    return s
 
-    def add_text(slide, text, x, y, w, h, size, color,
-                 bold=False, align=PP_ALIGN.LEFT, font="Calibri", italic=False):
-        text = re.sub(r'\*\*(.+?)\*\*', r'\1', str(text)) if text else ""
-        txb = slide.shapes.add_textbox(x, y, w, h)
-        tf  = txb.text_frame
-        tf.word_wrap = True
-        p = tf.paragraphs[0]
-        p.alignment = align
-        run = p.add_run()
-        run.text = text
-        run.font.size = Pt(size)
-        run.font.color.rgb = color
-        run.font.bold = bold
-        run.font.italic = italic
-        run.font.name = font
-        return txb
+def _add_text(slide, text, x, y, w, h, size, color,
+              bold=False, align=PP_ALIGN.LEFT, font="Calibri", italic=False):
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', str(text)) if text else ""
+    txb = slide.shapes.add_textbox(x, y, w, h)
+    tf  = txb.text_frame
+    tf.word_wrap = True
+    p = tf.paragraphs[0]
+    p.alignment = align
+    run = p.add_run()
+    run.text = text
+    run.font.size = Pt(size)
+    run.font.color.rgb = color
+    run.font.bold = bold
+    run.font.italic = italic
+    run.font.name = font
+    return txb
 
-    def add_multiline(slide, lines, x, y, w, h, size, color, font="Calibri", line_spacing=1.2):
-        txb = slide.shapes.add_textbox(x, y, w, h)
-        tf  = txb.text_frame
-        tf.word_wrap = True
-        for i, line in enumerate(lines):
-            p = tf.add_paragraph() if i > 0 else tf.paragraphs[0]
-            p.alignment = PP_ALIGN.LEFT
-            p.space_after = Pt(4)
-            parts = re.split(r'(\*\*.+?\*\*)', line)
-            for part in parts:
-                run = p.add_run()
-                if part.startswith('**') and part.endswith('**'):
-                    run.text = part[2:-2]
-                    run.font.bold = True
-                else:
-                    run.text = re.sub(r'\*\*(.+?)\*\*', r'\1', part)
-                    run.font.bold = False
-                run.font.size = Pt(size)
-                run.font.color.rgb = color
-                run.font.name = font
-        return txb
+def _add_multiline(slide, lines, x, y, w, h, size, color, font="Calibri"):
+    txb = slide.shapes.add_textbox(x, y, w, h)
+    tf  = txb.text_frame
+    tf.word_wrap = True
+    for i, line in enumerate(lines):
+        p = tf.add_paragraph() if i > 0 else tf.paragraphs[0]
+        p.alignment = PP_ALIGN.LEFT
+        p.space_after = Pt(4)
+        parts = re.split(r'(\*\*.+?\*\*)', line)
+        for part in parts:
+            run = p.add_run()
+            if part.startswith('**') and part.endswith('**'):
+                run.text = part[2:-2]
+                run.font.bold = True
+            else:
+                run.text = re.sub(r'\*\*(.+?)\*\*', r'\1', part)
+                run.font.bold = False
+            run.font.size = Pt(size)
+            run.font.color.rgb = color
+            run.font.name = font
+    return txb
 
-    def clean(text):
-        text = re.sub(r'\*\*(.+?)\*\*', r'\1', str(text))
-        text = re.sub(r'^#{1,3}\s+', '', text, flags=re.MULTILINE)
-        text = re.sub(r'^\*\s+', '', text, flags=re.MULTILINE)
-        return text.strip()
+def _clean(text):
+    text = re.sub(r'\*\*(.+?)\*\*', r'\1', str(text))
+    text = re.sub(r'^#{1,3}\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r'^\*\s+', '', text, flags=re.MULTILINE)
+    return text.strip()
 
-    def extract_bullets(text, max_items=4):
-        lines = [re.sub(r'^[-・\*\d\.]+\s*', '', l).strip()
-                 for l in text.splitlines() if l.strip()]
-        lines = [re.sub(r'\*\*(.+?)\*\*', r'\1', l) for l in lines]
-        return [l for l in lines if l][:max_items]
+def _extract_bullets(text, max_items=4):
+    lines = [re.sub(r'^[-・\*\d\.]+\s*', '', l).strip()
+             for l in text.splitlines() if l.strip()]
+    lines = [re.sub(r'\*\*(.+?)\*\*', r'\1', l) for l in lines]
+    return [l for l in lines if l][:max_items]
 
-    def parse_section(text, heading):
-        if not text:
-            return {"so_what": "", "why": [], "action": ""}
-        pattern = rf'##\s+{re.escape(heading)}\s*\n(.*?)(?=\n##\s|\Z)'
-        m = re.search(pattern, text, re.S)
-        if not m:
-            return {"so_what": "", "why": [], "action": ""}
-        body = m.group(1)
-        so_what = re.search(r'\*{0,2}\[SO WHAT\]\*{0,2}\s*\n?(.*?)(?=\*{0,2}\[WHY\]|\*{0,2}\[ACTION\]|\Z)', body, re.S | re.IGNORECASE)
-        why     = re.search(r'\*{0,2}\[WHY\]\*{0,2}\s*\n?(.*?)(?=\*{0,2}\[SO WHAT\]|\*{0,2}\[ACTION\]|\Z)', body, re.S | re.IGNORECASE)
-        action  = re.search(r'\*{0,2}\[ACTION\]\*{0,2}\s*\n?(.*?)(?=\*{0,2}\[SO WHAT\]|\*{0,2}\[WHY\]|\Z)', body, re.S | re.IGNORECASE)
-        return {
-            "so_what": clean(so_what.group(1).strip()) if so_what else "",
-            "why":     extract_bullets(why.group(1) if why else body),
-            "action":  clean(action.group(1).strip()) if action else "",
-        }
+def _parse_section(text, heading):
+    if not text:
+        return {"so_what": "", "why": [], "action": ""}
+    pattern = rf'##\s+{re.escape(heading)}\s*\n(.*?)(?=\n##\s|\Z)'
+    m = re.search(pattern, text, re.S)
+    if not m:
+        return {"so_what": "", "why": [], "action": ""}
+    body = m.group(1)
+    so_what = re.search(r'\*{0,2}\[SO WHAT\]\*{0,2}\s*\n?(.*?)(?=\*{0,2}\[WHY\]|\*{0,2}\[ACTION\]|\Z)', body, re.S | re.IGNORECASE)
+    why     = re.search(r'\*{0,2}\[WHY\]\*{0,2}\s*\n?(.*?)(?=\*{0,2}\[SO WHAT\]|\*{0,2}\[ACTION\]|\Z)', body, re.S | re.IGNORECASE)
+    action  = re.search(r'\*{0,2}\[ACTION\]\*{0,2}\s*\n?(.*?)(?=\*{0,2}\[SO WHAT\]|\*{0,2}\[WHY\]|\Z)', body, re.S | re.IGNORECASE)
+    return {
+        "so_what": _clean(so_what.group(1).strip()) if so_what else "",
+        "why":     _extract_bullets(why.group(1) if why else body),
+        "action":  _clean(action.group(1).strip()) if action else "",
+    }
 
-    def footer(slide, page_num):
-        # 下部細線
-        add_rect(slide, Inches(0), H - Inches(0.35), W, Inches(0.02), C_LGRAY)
-        # 会社名（左）
-        add_text(slide, "AI Consulting", Inches(0.4), H - Inches(0.32),
-                 Inches(4), Inches(0.28), 9, C_LGRAY, italic=True)
-        # ページ番号（右）
-        add_text(slide, f"{page_num} / 8", W - Inches(1.2), H - Inches(0.32),
-                 Inches(0.8), Inches(0.28), 9, C_LGRAY, align=PP_ALIGN.RIGHT)
+def _footer(slide, page_num, total):
+    _add_rect(slide, Inches(0), _H - Inches(0.35), _W, Inches(0.02), _C_LGRAY)
+    _add_text(slide, "AI Consulting", Inches(0.4), _H - Inches(0.32),
+              Inches(4), Inches(0.28), 9, _C_LGRAY, italic=True)
+    _add_text(slide, f"{page_num} / {total}", _W - Inches(1.2), _H - Inches(0.32),
+              Inches(0.8), Inches(0.28), 9, _C_LGRAY, align=PP_ALIGN.RIGHT)
 
-    def content_header(slide, title):
-        # 上部細ライン
-        add_rect(slide, Inches(0), Inches(0), W, Inches(0.06), C_DARK)
-        # タイトル
-        add_text(slide, title, Inches(0.4), Inches(0.15),
-                 Inches(12), Inches(0.7), 28, C_DARK, bold=True, font="Cambria")
-        # タイトル下の区切り線
-        add_rect(slide, Inches(0.4), Inches(0.85), Inches(12.5), Inches(0.02), C_LGRAY)
+def _content_header(slide, title):
+    _add_rect(slide, Inches(0), Inches(0), _W, Inches(0.06), _C_DARK)
+    _add_text(slide, title, Inches(0.4), Inches(0.15),
+              Inches(12), Inches(0.7), 28, _C_DARK, bold=True, font="Cambria")
+    _add_rect(slide, Inches(0.4), Inches(0.85), Inches(12.5), Inches(0.02), _C_LGRAY)
 
-    def so_what_bar(slide, text):
-        add_rect(slide, Inches(0.4), Inches(1.0), Inches(0.08), Inches(0.7), C_MID)
-        add_rect(slide, Inches(0.5), Inches(1.0), Inches(12.4), Inches(0.7), C_LIGHT)
-        add_text(slide, "SO WHAT", Inches(0.6), Inches(1.05),
-                 Inches(1.2), Inches(0.3), 9, C_MID, bold=True)
-        add_text(slide, text[:180], Inches(1.9), Inches(1.05),
-                 Inches(10.8), Inches(0.6), 13, C_DARK, bold=True)
+def _so_what_bar(slide, text):
+    _add_rect(slide, Inches(0.4), Inches(1.0), Inches(0.08), Inches(0.7), _C_MID)
+    _add_rect(slide, Inches(0.5), Inches(1.0), Inches(12.4), Inches(0.7), _C_LIGHT)
+    _add_text(slide, "SO WHAT", Inches(0.6), Inches(1.05),
+              Inches(1.2), Inches(0.3), 9, _C_MID, bold=True)
+    _add_text(slide, text[:180], Inches(1.9), Inches(1.05),
+              Inches(10.8), Inches(0.6), 13, _C_DARK, bold=True)
 
-    # ===== 1. 表紙 =====
-    s = blank(prs)
-    fill_bg(s, C_DARK)
-    # 左の白縦ライン
-    add_rect(s, Inches(0.6), Inches(0), Inches(0.08), H, C_WHITE)
-    # 中青の細ライン
-    add_rect(s, Inches(0.8), Inches(0), Inches(0.03), H, C_MID)
-    # 顧客名
-    add_text(s, req.client_name, Inches(1.2), Inches(1.8),
-             Inches(11), Inches(1.4), 48, C_WHITE, bold=True, font="Cambria")
-    # 区切り線
-    add_rect(s, Inches(1.2), Inches(3.3), Inches(6), Inches(0.03), C_MID)
-    # タイトル
-    add_text(s, "AI導入提案書", Inches(1.2), Inches(3.5),
-             Inches(10), Inches(0.7), 22, RGBColor(0xCC, 0xDD, 0xFF), font="Calibri")
-    # 日付
-    add_text(s, date.today().strftime("%Y年%m月%d日"),
-             Inches(1.2), Inches(4.5), Inches(6), Inches(0.4), 12, C_LGRAY)
-    # Confidential
-    add_text(s, "Confidential", Inches(1.2), Inches(6.9),
-             Inches(4), Inches(0.35), 10, C_LGRAY, italic=True)
+def _next_step_bar(slide, text):
+    _add_rect(slide, Inches(0.4), Inches(6.6), Inches(0.08), Inches(0.5), _C_MID)
+    _add_text(slide, f"Next Step：{text[:150]}",
+              Inches(0.6), Inches(6.65), Inches(12.5), Inches(0.4),
+              11, _C_GRAY, italic=True)
 
-    # ===== 2. エグゼクティブサマリー =====
-    s = blank(prs)
-    fill_bg(s, C_WHITE)
-    content_header(s, "エグゼクティブサマリー")
-    sec = parse_section(req.proposal, "エグゼクティブサマリー")
-    so_what_bar(s, sec["so_what"])
-    bullets = sec["why"] if sec["why"] else []
-    col_colors = [C_DARK, C_MID, RGBColor(0x33, 0x88, 0xCC)]
-    for i, (b, col) in enumerate(zip(bullets[:3], col_colors)):
+
+# ===== スライドタイプ別レンダラー =====
+
+def _render_cover(prs, client_name: str, **_):
+    s = _blank(prs)
+    _fill_bg(s, _C_DARK)
+    _add_rect(s, Inches(0.6), Inches(0), Inches(0.08), _H, _C_WHITE)
+    _add_rect(s, Inches(0.8), Inches(0), Inches(0.03), _H, _C_MID)
+    _add_text(s, client_name, Inches(1.2), Inches(1.8),
+              Inches(11), Inches(1.4), 48, _C_WHITE, bold=True, font="Cambria")
+    _add_rect(s, Inches(1.2), Inches(3.3), Inches(6), Inches(0.03), _C_MID)
+    _add_text(s, "AI導入提案書", Inches(1.2), Inches(3.5),
+              Inches(10), Inches(0.7), 22, RGBColor(0xCC, 0xDD, 0xFF), font="Calibri")
+    _add_text(s, date.today().strftime("%Y年%m月%d日"),
+              Inches(1.2), Inches(4.5), Inches(6), Inches(0.4), 12, _C_LGRAY)
+    _add_text(s, "Confidential", Inches(1.2), Inches(6.9),
+              Inches(4), Inches(0.35), 10, _C_LGRAY, italic=True)
+
+def _render_3column_card(prs, title: str, sec: dict, page_num: int, total: int, **_):
+    """3列カード：エグゼクティブサマリー向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_WHITE)
+    _content_header(s, title)
+    _so_what_bar(s, sec["so_what"])
+    for i, (b, col) in enumerate(zip(sec["why"][:3], _STEP_COLORS[:3])):
         cx = Inches(0.4 + i * 4.3)
-        # カードの上部アクセントライン
-        add_rect(s, cx, Inches(1.9), Inches(4.0), Inches(0.06), col)
-        # カード背景
-        add_rect(s, cx, Inches(1.96), Inches(4.0), Inches(4.4), C_LIGHT)
-        # 番号
-        add_text(s, f"{i+1:02d}", cx + Inches(0.15), Inches(2.0),
-                 Inches(0.8), Inches(0.7), 32, col, bold=True, font="Cambria")
-        # テキスト
-        add_multiline(s, [b], cx + Inches(0.15), Inches(2.8),
-                      Inches(3.7), Inches(3.3), 13, C_BLACK)
+        _add_rect(s, cx, Inches(1.9), Inches(4.0), Inches(0.06), col)
+        _add_rect(s, cx, Inches(1.96), Inches(4.0), Inches(4.4), _C_LIGHT)
+        _add_text(s, f"{i+1:02d}", cx + Inches(0.15), Inches(2.0),
+                  Inches(0.8), Inches(0.7), 32, col, bold=True, font="Cambria")
+        _add_multiline(s, [b], cx + Inches(0.15), Inches(2.8),
+                       Inches(3.7), Inches(3.3), 13, _C_BLACK)
     if sec["action"]:
-        add_rect(s, Inches(0.4), Inches(6.6), Inches(0.08), Inches(0.5), C_MID)
-        add_text(s, f"Next Step：{sec['action'][:150]}",
-                 Inches(0.6), Inches(6.65), Inches(12.5), Inches(0.4),
-                 11, C_GRAY, italic=True)
-    footer(s, 2)
+        _next_step_bar(s, sec["action"])
+    _footer(s, page_num, total)
 
-    # ===== 3. 現状と課題 =====
-    s = blank(prs)
-    fill_bg(s, C_WHITE)
-    content_header(s, "現状と課題")
-    sec = parse_section(req.proposal, "現状と課題")
-    so_what_bar(s, sec["so_what"])
-    # 左カラム：WHYリスト
-    add_rect(s, Inches(0.4), Inches(1.9), Inches(0.06), Inches(4.4), C_MID)
-    why_lines = [f"・{clean(b)}" for b in sec["why"]]
-    add_multiline(s, why_lines, Inches(0.6), Inches(1.95),
-                  Inches(5.8), Inches(4.3), 13, C_BLACK)
-    # 右カラム：ボックス
+def _render_2column_list(prs, title: str, sec: dict, page_num: int, total: int, **_):
+    """左リスト＋右ボックス：現状と課題向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_WHITE)
+    _content_header(s, title)
+    _so_what_bar(s, sec["so_what"])
+    _add_rect(s, Inches(0.4), Inches(1.9), Inches(0.06), Inches(4.4), _C_MID)
+    why_lines = [f"・{_clean(b)}" for b in sec["why"]]
+    _add_multiline(s, why_lines, Inches(0.6), Inches(1.95),
+                   Inches(5.8), Inches(4.3), 13, _C_BLACK)
     for i, b in enumerate(sec["why"][:3]):
         by = Inches(1.95 + i * 1.55)
-        add_rect(s, Inches(7.0), by, Inches(5.9), Inches(1.4), C_LIGHT)
-        add_rect(s, Inches(7.0), by, Inches(0.06), Inches(1.4), C_MID)
-        add_text(s, clean(b)[:120], Inches(7.15), by + Inches(0.1),
-                 Inches(5.6), Inches(1.2), 12, C_BLACK)
+        _add_rect(s, Inches(7.0), by, Inches(5.9), Inches(1.4), _C_LIGHT)
+        _add_rect(s, Inches(7.0), by, Inches(0.06), Inches(1.4), _C_MID)
+        _add_text(s, _clean(b)[:120], Inches(7.15), by + Inches(0.1),
+                  Inches(5.6), Inches(1.2), 12, _C_BLACK)
     if sec["action"]:
-        add_rect(s, Inches(0.4), Inches(6.6), Inches(0.08), Inches(0.5), C_MID)
-        add_text(s, f"Next Step：{sec['action'][:150]}",
-                 Inches(0.6), Inches(6.65), Inches(12.5), Inches(0.4),
-                 11, C_GRAY, italic=True)
-    footer(s, 3)
+        _next_step_bar(s, sec["action"])
+    _footer(s, page_num, total)
 
-    # ===== 4. 解決の方向性 =====
-    s = blank(prs)
-    fill_bg(s, C_WHITE)
-    content_header(s, "解決の方向性")
-    sec = parse_section(req.proposal, "解決の方向性")
-    so_what_bar(s, sec["so_what"])
-    steps = sec["why"] if sec["why"] else ["現状把握", "課題整理", "AI導入", "運用定着"]
-    step_colors = [C_DARK, RGBColor(0x00, 0x44, 0x99),
-                   C_MID, RGBColor(0x33, 0x88, 0xCC)]
-    for i, (step, col) in enumerate(zip(steps[:4], step_colors)):
+def _render_step_flow(prs, title: str, sec: dict, page_num: int, total: int,
+                      step_label: str = "STEP", **_):
+    """横並びステップフロー：解決の方向性向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_WHITE)
+    _content_header(s, title)
+    _so_what_bar(s, sec["so_what"])
+    steps = sec["why"] or ["現状把握", "課題整理", "AI導入", "運用定着"]
+    for i, (step, col) in enumerate(zip(steps[:4], _STEP_COLORS)):
         sx = Inches(0.4 + i * 3.25)
         sw = Inches(3.1)
-        # ステップボックス上部
-        add_rect(s, sx, Inches(2.0), sw, Inches(0.5), col)
-        add_text(s, f"STEP {i+1}", sx + Inches(0.15), Inches(2.05),
-                 sw, Inches(0.4), 12, C_WHITE, bold=True)
-        # ステップボックス本体
-        add_rect(s, sx, Inches(2.5), sw, Inches(3.6), C_LIGHT)
-        add_rect(s, sx, Inches(2.5), Inches(0.06), Inches(3.6), col)
-        add_text(s, clean(step)[:120], sx + Inches(0.15), Inches(2.6),
-                 sw - Inches(0.2), Inches(3.4), 13, C_BLACK)
-        # 矢印（最後以外）
+        _add_rect(s, sx, Inches(2.0), sw, Inches(0.5), col)
+        _add_text(s, f"{step_label} {i+1}", sx + Inches(0.15), Inches(2.05),
+                  sw, Inches(0.4), 12, _C_WHITE, bold=True)
+        _add_rect(s, sx, Inches(2.5), sw, Inches(3.6), _C_LIGHT)
+        _add_rect(s, sx, Inches(2.5), Inches(0.06), Inches(3.6), col)
+        _add_text(s, _clean(step)[:120], sx + Inches(0.15), Inches(2.6),
+                  sw - Inches(0.2), Inches(3.4), 13, _C_BLACK)
         if i < 3:
-            add_text(s, "▶", sx + sw + Inches(0.05), Inches(3.9),
-                     Inches(0.2), Inches(0.4), 14, C_LGRAY)
-    footer(s, 4)
+            _add_text(s, "▶", sx + sw + Inches(0.05), Inches(3.9),
+                      Inches(0.2), Inches(0.4), 14, _C_LGRAY)
+    _footer(s, page_num, total)
 
-    # ===== 5. 提案内容 =====
-    s = blank(prs)
-    fill_bg(s, C_WHITE)
-    content_header(s, "提案内容")
-    sec = parse_section(req.proposal, "提案内容")
-    so_what_bar(s, sec["so_what"])
+def _render_2column_split(prs, title: str, sec: dict, page_num: int, total: int, **_):
+    """左右2分割：提案内容向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_WHITE)
+    _content_header(s, title)
+    _so_what_bar(s, sec["so_what"])
     bullets = sec["why"]
     mid = (len(bullets) + 1) // 2
-    left_b  = bullets[:mid]
-    right_b = bullets[mid:]
-    # 左カラム
-    add_rect(s, Inches(0.4), Inches(1.9), Inches(6.1), Inches(4.5), C_LIGHT)
-    add_rect(s, Inches(0.4), Inches(1.9), Inches(0.06), Inches(4.5), C_DARK)
-    add_text(s, "提案①", Inches(0.6), Inches(1.95),
-             Inches(2), Inches(0.4), 10, C_DARK, bold=True)
-    add_multiline(s, [f"・{clean(b)}" for b in left_b],
-                  Inches(0.6), Inches(2.4), Inches(5.7), Inches(3.8), 13, C_BLACK)
-    # 右カラム
-    add_rect(s, Inches(6.8), Inches(1.9), Inches(6.1), Inches(4.5), C_LIGHT)
-    add_rect(s, Inches(6.8), Inches(1.9), Inches(0.06), Inches(4.5), C_MID)
-    add_text(s, "提案②", Inches(7.0), Inches(1.95),
-             Inches(2), Inches(0.4), 10, C_MID, bold=True)
-    add_multiline(s, [f"・{clean(b)}" for b in right_b],
-                  Inches(7.0), Inches(2.4), Inches(5.7), Inches(3.8), 13, C_BLACK)
+    left_b, right_b = bullets[:mid], bullets[mid:]
+    _add_rect(s, Inches(0.4), Inches(1.9), Inches(6.1), Inches(4.5), _C_LIGHT)
+    _add_rect(s, Inches(0.4), Inches(1.9), Inches(0.06), Inches(4.5), _C_DARK)
+    _add_text(s, "提案①", Inches(0.6), Inches(1.95), Inches(2), Inches(0.4), 10, _C_DARK, bold=True)
+    _add_multiline(s, [f"・{_clean(b)}" for b in left_b],
+                   Inches(0.6), Inches(2.4), Inches(5.7), Inches(3.8), 13, _C_BLACK)
+    _add_rect(s, Inches(6.8), Inches(1.9), Inches(6.1), Inches(4.5), _C_LIGHT)
+    _add_rect(s, Inches(6.8), Inches(1.9), Inches(0.06), Inches(4.5), _C_MID)
+    _add_text(s, "提案②", Inches(7.0), Inches(1.95), Inches(2), Inches(0.4), 10, _C_MID, bold=True)
+    _add_multiline(s, [f"・{_clean(b)}" for b in right_b],
+                   Inches(7.0), Inches(2.4), Inches(5.7), Inches(3.8), 13, _C_BLACK)
     if sec["action"]:
-        add_rect(s, Inches(0.4), Inches(6.6), Inches(0.08), Inches(0.5), C_MID)
-        add_text(s, f"Next Step：{sec['action'][:150]}",
-                 Inches(0.6), Inches(6.65), Inches(12.5), Inches(0.4),
-                 11, C_GRAY, italic=True)
-    footer(s, 5)
+        _next_step_bar(s, sec["action"])
+    _footer(s, page_num, total)
 
-    # ===== 6. 期待効果 =====
-    s = blank(prs)
-    fill_bg(s, C_WHITE)
-    content_header(s, "期待効果")
-    sec = parse_section(req.proposal, "期待効果")
-    so_what_bar(s, sec["so_what"])
-    effect_colors = [C_DARK, RGBColor(0x00, 0x44, 0x99),
-                     C_MID, RGBColor(0x33, 0x88, 0xCC)]
-    labels = ["効果①", "効果②", "効果③", "効果④"]
-    for i, (b, col, label) in enumerate(zip(sec["why"][:4], effect_colors, labels)):
+def _render_4card_grid(prs, title: str, sec: dict, page_num: int, total: int,
+                       card_labels: list = None, **_):
+    """4列カードグリッド：期待効果向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_WHITE)
+    _content_header(s, title)
+    _so_what_bar(s, sec["so_what"])
+    labels = card_labels or ["効果①", "効果②", "効果③", "効果④"]
+    for i, (b, col, label) in enumerate(zip(sec["why"][:4], _STEP_COLORS, labels)):
         ex = Inches(0.4 + i * 3.25)
         ew = Inches(3.1)
-        # 上部カラーバー
-        add_rect(s, ex, Inches(2.0), ew, Inches(0.5), col)
-        add_text(s, label, ex + Inches(0.15), Inches(2.05),
-                 ew, Inches(0.4), 11, C_WHITE, bold=True)
-        # 本体
-        add_rect(s, ex, Inches(2.5), ew, Inches(3.6), C_LIGHT)
-        add_rect(s, ex, Inches(2.5), Inches(0.06), Inches(3.6), col)
-        add_text(s, clean(b)[:150], ex + Inches(0.15), Inches(2.6),
-                 ew - Inches(0.2), Inches(3.4), 12, C_BLACK)
-    footer(s, 6)
+        _add_rect(s, ex, Inches(2.0), ew, Inches(0.5), col)
+        _add_text(s, label, ex + Inches(0.15), Inches(2.05), ew, Inches(0.4), 11, _C_WHITE, bold=True)
+        _add_rect(s, ex, Inches(2.5), ew, Inches(3.6), _C_LIGHT)
+        _add_rect(s, ex, Inches(2.5), Inches(0.06), Inches(3.6), col)
+        _add_text(s, _clean(b)[:150], ex + Inches(0.15), Inches(2.6),
+                  ew - Inches(0.2), Inches(3.4), 12, _C_BLACK)
+    _footer(s, page_num, total)
 
-    # ===== 7. 導入ステップ =====
-    s = blank(prs)
-    fill_bg(s, C_WHITE)
-    content_header(s, "導入ステップ")
-    sec = parse_section(req.proposal, "導入ステップ")
-    so_what_bar(s, sec["so_what"])
-    phases = sec["why"] if sec["why"] else ["要件定義", "PoC", "構築", "運用開始"]
+def _render_timeline(prs, title: str, sec: dict, page_num: int, total: int, **_):
+    """タイムライン：導入ステップ向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_WHITE)
+    _content_header(s, title)
+    _so_what_bar(s, sec["so_what"])
+    phases = sec["why"] or ["要件定義", "PoC", "構築", "運用開始"]
     phase_labels = ["PHASE 1", "PHASE 2", "PHASE 3", "PHASE 4"]
-    phase_colors = [C_DARK, RGBColor(0x00, 0x44, 0x99),
-                    C_MID, RGBColor(0x33, 0x88, 0xCC)]
-    # タイムラインライン
-    add_rect(s, Inches(0.4), Inches(3.5), Inches(12.5), Inches(0.04), C_LGRAY)
-    for i, (phase, label, col) in enumerate(zip(phases[:4], phase_labels, phase_colors)):
+    _add_rect(s, Inches(0.4), Inches(3.5), Inches(12.5), Inches(0.04), _C_LGRAY)
+    for i, (phase, label, col) in enumerate(zip(phases[:4], phase_labels, _STEP_COLORS)):
         px = Inches(0.9 + i * 3.1)
         pw = Inches(2.8)
-        # 上部ラベル
-        add_rect(s, px, Inches(2.0), pw, Inches(0.45), col)
-        add_text(s, label, px + Inches(0.1), Inches(2.05),
-                 pw, Inches(0.35), 11, C_WHITE, bold=True)
-        # タイムライン上の丸（四角で代用）
-        add_rect(s, px + Inches(1.1), Inches(3.36), Inches(0.28), Inches(0.28), col)
-        # 縦ライン
-        add_rect(s, px + Inches(1.23), Inches(2.45), Inches(0.04), Inches(0.91), col)
-        # 内容ボックス
-        add_rect(s, px, Inches(3.65), pw, Inches(2.7), C_LIGHT)
-        add_rect(s, px, Inches(3.65), Inches(0.06), Inches(2.7), col)
-        add_text(s, clean(phase)[:120], px + Inches(0.12), Inches(3.75),
-                 pw - Inches(0.15), Inches(2.5), 12, C_BLACK)
-    footer(s, 7)
+        _add_rect(s, px, Inches(2.0), pw, Inches(0.45), col)
+        _add_text(s, label, px + Inches(0.1), Inches(2.05), pw, Inches(0.35), 11, _C_WHITE, bold=True)
+        _add_rect(s, px + Inches(1.1), Inches(3.36), Inches(0.28), Inches(0.28), col)
+        _add_rect(s, px + Inches(1.23), Inches(2.45), Inches(0.04), Inches(0.91), col)
+        _add_rect(s, px, Inches(3.65), pw, Inches(2.7), _C_LIGHT)
+        _add_rect(s, px, Inches(3.65), Inches(0.06), Inches(2.7), col)
+        _add_text(s, _clean(phase)[:120], px + Inches(0.12), Inches(3.75),
+                  pw - Inches(0.15), Inches(2.5), 12, _C_BLACK)
+    _footer(s, page_num, total)
 
-    # ===== 8. 次のアクション =====
-    s = blank(prs)
-    fill_bg(s, C_DARK)
-    add_rect(s, Inches(0), Inches(0), Inches(0.06), H, C_MID)
-    add_text(s, "次のアクション", Inches(0.5), Inches(0.5),
-             Inches(12), Inches(0.9), 32, C_WHITE, bold=True, font="Cambria")
-    add_rect(s, Inches(0.5), Inches(1.5), Inches(12), Inches(0.03), C_MID)
-    sec = parse_section(req.proposal, "次のアクション")
-    actions = sec["why"] if sec["why"] else [sec["so_what"]]
+def _render_action_dark(prs, title: str, sec: dict, page_num: int, total: int,
+                        client_name: str = "", **_):
+    """濃紺背景＋番号付きアクション：次のアクション向け"""
+    s = _blank(prs)
+    _fill_bg(s, _C_DARK)
+    _add_rect(s, Inches(0), Inches(0), Inches(0.06), _H, _C_MID)
+    _add_text(s, title, Inches(0.5), Inches(0.5),
+              Inches(12), Inches(0.9), 32, _C_WHITE, bold=True, font="Cambria")
+    _add_rect(s, Inches(0.5), Inches(1.5), Inches(12), Inches(0.03), _C_MID)
+    actions = sec["why"] or ([sec["so_what"]] if sec["so_what"] else [])
     for i, action in enumerate(actions[:4]):
         ay = Inches(1.8 + i * 1.3)
-        # 番号ボックス
-        add_rect(s, Inches(0.5), ay, Inches(0.6), Inches(0.6), C_MID)
-        add_text(s, str(i + 1), Inches(0.55), ay + Inches(0.05),
-                 Inches(0.5), Inches(0.5), 18, C_WHITE, bold=True,
-                 align=PP_ALIGN.CENTER)
-        # アクションテキスト
-        add_text(s, clean(action)[:150], Inches(1.3), ay + Inches(0.08),
-                 Inches(11.5), Inches(0.9), 14, C_WHITE)
-    # 顧客名フッター
-    add_rect(s, Inches(0), H - Inches(0.4), W, Inches(0.03), C_MID)
-    add_text(s, req.client_name, Inches(0.5), H - Inches(0.38),
-             Inches(8), Inches(0.33), 10, C_LGRAY)
-    add_text(s, "8 / 8", W - Inches(1.2), H - Inches(0.38),
-             Inches(0.8), Inches(0.33), 10, C_LGRAY, align=PP_ALIGN.RIGHT)
+        _add_rect(s, Inches(0.5), ay, Inches(0.6), Inches(0.6), _C_MID)
+        _add_text(s, str(i + 1), Inches(0.55), ay + Inches(0.05),
+                  Inches(0.5), Inches(0.5), 18, _C_WHITE, bold=True, align=PP_ALIGN.CENTER)
+        _add_text(s, _clean(action)[:150], Inches(1.3), ay + Inches(0.08),
+                  Inches(11.5), Inches(0.9), 14, _C_WHITE)
+    _add_rect(s, Inches(0), _H - Inches(0.4), _W, Inches(0.03), _C_MID)
+    _add_text(s, client_name, Inches(0.5), _H - Inches(0.38), Inches(8), Inches(0.33), 10, _C_LGRAY)
+    _add_text(s, f"{page_num} / {total}", _W - Inches(1.2), _H - Inches(0.38),
+              Inches(0.8), Inches(0.33), 10, _C_LGRAY, align=PP_ALIGN.RIGHT)
+
+
+# ===== スライド定義（順序・タイプ・セクション名のマッピング） =====
+
+_SLIDE_DEFINITIONS = [
+    {"renderer": _render_cover,         "section": None},
+    {"renderer": _render_3column_card,  "section": "エグゼクティブサマリー", "title": "エグゼクティブサマリー"},
+    {"renderer": _render_2column_list,  "section": "現状と課題",             "title": "現状と課題"},
+    {"renderer": _render_step_flow,     "section": "解決の方向性",           "title": "解決の方向性"},
+    {"renderer": _render_2column_split, "section": "提案内容",               "title": "提案内容"},
+    {"renderer": _render_4card_grid,    "section": "期待効果",               "title": "期待効果"},
+    {"renderer": _render_timeline,      "section": "導入ステップ",           "title": "導入ステップ"},
+    {"renderer": _render_action_dark,   "section": "次のアクション",         "title": "次のアクション"},
+]
+
+
+@app.post("/export_pptx")
+def export_pptx(req: ExportRequest):
+    prs = Presentation()
+    prs.slide_width  = _W
+    prs.slide_height = _H
+
+    total = len(_SLIDE_DEFINITIONS)
+    for page_num, slide_def in enumerate(_SLIDE_DEFINITIONS, start=1):
+        sec = _parse_section(req.proposal, slide_def["section"]) if slide_def["section"] else {}
+        slide_def["renderer"](
+            prs,
+            title=slide_def.get("title", ""),
+            sec=sec,
+            page_num=page_num,
+            total=total,
+            client_name=req.client_name,
+        )
 
     buf = BytesIO()
     try:
